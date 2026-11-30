@@ -36,6 +36,14 @@ in
       fi
     fi
 
+    btop_config="''${XDG_CONFIG_HOME:-$HOME/.config}/btop/btop.conf"
+    if [ ! -f "$btop_config" ]; then
+      mkdir -p "$(dirname "$btop_config")"
+      if ! printf '%s\n' 'color_theme = "noctalia"' >"$btop_config"; then
+        log "не удалось задать тему btop — останется дефолтная"
+      fi
+    fi
+
     chromium_prefs="''${XDG_CONFIG_HOME:-$HOME/.config}/chromium/Default/Preferences"
     if [ ! -f "$chromium_prefs" ]; then
       mkdir -p "$(dirname "$chromium_prefs")"

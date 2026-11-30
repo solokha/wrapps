@@ -6,6 +6,14 @@
 inputs.nix-wrapper-modules.wrappers.noctalia.wrap {
   inherit pkgs;
 
+  # Config niri генерируется wrapps: include темы уже прописан в нём,
+  # поэтому шаблон noctalia не должен править ~/.config/niri/config.kdl.
+  package = pkgs.noctalia.overrideAttrs (old: {
+    patches = (old.patches or []) ++ [./niri-include.patch];
+  });
+
+  env.WRAPPS_NIRI_MANAGED = "1";
+
   settings = {
     theme = {
       mode = "dark";
