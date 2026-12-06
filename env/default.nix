@@ -40,28 +40,30 @@
       tmp="$cfg.wrapps.$$"
       awk '
         /^# wrapps: FIDO2-ключи$/ { drop=1; next }
-        drop && (/^#/ || /^Host \*$/ || /^  IdentitiesOnly / || /^  IdentityFile /) { next }
+        drop && (/^#/ || /^Match exec / || /^Host \*$/ || /^  IdentitiesOnly / || /^  IdentityFile /) { next }
         drop { drop=0 }
         { print }
       ' "$cfg" >"$tmp" && cat "$tmp" >"$cfg" && rm -f "$tmp"
     fi
 
     if [ -r /etc/ssh/ssh_config ] && grep -qE '^[[:space:]]*IdentityFile.*(_sk|id_ecdsa_sk|id_ed25519_sk)' /etc/ssh/ssh_config; then
-      printf 'системный ssh_config уже перечисляет sk-ключи — блок в %s убран\n' "$cfg" >&2
+      printf 'системный ssh_config перечисляет sk-ключи — блок в %s не записан.\n' "$cfg" >&2
+      printf 'Пока перечисляет, ssh пробует все ключи вместо выбора по токену.\n' >&2
       exit 0
     fi
 
+    # Один Match на ключ: ssh выбирает его по порту вставленного токена,
+    # а не перебирает. fido-key читает ~/.config/fido-ssh/ports.
     keys=""
-    for want in alone other; do
-      for k in "$HOME"/.ssh/id_ecdsa_sk* "$HOME"/.ssh/id_ed25519_sk*; do
-        case "$k" in *.pub) continue ;; esac
-        [ -f "$k" ] || continue
-        case "$k" in
-          *@alone) [ "$want" = alone ] || continue ;;
-          *) [ "$want" = other ] || continue ;;
-        esac
-        keys="$keys\n  IdentityFile $k"
-      done
+    for k in "$HOME"/.ssh/id_ecdsa_sk_rk_* "$HOME"/.ssh/id_ed25519_sk_rk_*; do
+      case "$k" in *.pub) continue ;; esac
+      [ -f "$k" ] || continue
+      name=''${k##*/}
+      name=''${name#id_ecdsa_sk_rk_}
+      name=''${name#id_ed25519_sk_rk_}
+      keys="$keys
+Match exec \"fido-key --is $name\"
+  IdentityFile $k"
     done
     if [ -z "$keys" ]; then
       printf 'sk-ключей в ~/.ssh нет: cd ~/.ssh && ssh-keygen -K\n' >&2
@@ -71,7 +73,7 @@
     mkdir -p "$HOME/.ssh"
     chmod 700 "$HOME/.ssh"
 
-    printf '\n%s\n# Ключи с именами FIDO2-токенов ssh не угадывает: в списке\n# IdentityFile по умолчанию есть только id_ecdsa_sk.\nHost *\n  IdentitiesOnly yes%b\n' \
+    printf '\n%s\n# Ключ выбирается по порту вставленного токена (fido-key), а не\n# перебором. Привязка: ~/.config/fido-ssh/ports, пишется fido-key --learn.\n# Нет привязки — ssh печатает подсказку и отказывает, а не тратит PIN.\n%b\n# Порт не привязан: единственный Match, который срабатывает, печатает\n# подсказку; ключей он не добавляет.\nMatch exec "fido-key --unknown"\n  IdentitiesOnly yes\nHost *\n  IdentitiesOnly yes\n' \
       "$marker" "$keys" >>"$cfg"
 
     chmod 600 "$cfg"
@@ -83,6 +85,100 @@
       printf 'Выше в %s есть другой блок с IdentitiesOnly — он имеет приоритет.\n' "$cfg" >&2
       printf 'Ключи добавлены, но ssh будет перебирать весь агент.\n' >&2
     fi
+  '';
+
+  # Какой ключ соответствует вставленному токену. Опознать токен программно
+  # нечем (нет серийника, список resident-ключей Rutoken не отдаёт), зато
+  # стабилен путь USB-порта. Привязка «порт → ключ» живёт в
+  # ~/.config/fido-ssh/ports и заполняется через --learn.
+  #
+  #   --is KEY    тихо: код 0, если вставлен токен с ключом KEY (для Match)
+  #   --unknown   печатает подсказку и код 0, только если порт не привязан
+  #   --learn KEY привязать текущий порт к ключу
+  #   --list      показать привязки и что вставлено
+  fidokey = pkgs.writeShellScriptBin "fido-key" ''
+    set -u
+    conf="''${XDG_CONFIG_HOME:-$HOME/.config}/fido-ssh/ports"
+
+    fido_ports() {
+      for d in /sys/bus/usb/devices/*/idVendor; do
+        [ "$(cat "$d" 2>/dev/null)" = "0a89" ] || continue
+        basename "$(dirname "$d")"
+      done
+    }
+
+    selected() {
+      [ -f "$conf" ] || return 1
+      while read -r port key _; do
+        [ -z "''${port:-}" ] && continue
+        case "$port" in '#'*) continue ;; esac
+        [ -n "''${key:-}" ] || continue
+        [ "$(cat "/sys/bus/usb/devices/$port/idVendor" 2>/dev/null)" = "0a89" ] || continue
+        printf '%s' "$key"
+        return 0
+      done <"$conf"
+      return 1
+    }
+
+    if [ $# -eq 0 ]; then
+      selected || exit 1
+      exit 0
+    fi
+
+    case "''${1:-}" in
+      --is)
+        [ -n "''${2:-}" ] || exit 2
+        [ "$(selected)" = "$2" ]
+        ;;
+      --unknown)
+        [ -n "$(selected)" ] && exit 1
+        ports="$(fido_ports)"
+        if [ -z "$ports" ]; then
+          printf 'fido-key: FIDO-токен не найден — вставь ключ\n' >&2
+        else
+          printf 'fido-key: порт %s не привязан к ключу\n' "$(printf '%s\n' "$ports" | head -1)" >&2
+          printf 'fido-key: привяжи один раз: fido-key --learn <ключ> (список: --list)\n' >&2
+        fi
+        exit 0
+        ;;
+      --learn)
+        key="''${2:-}"
+        [ -n "$key" ] || { echo "usage: fido-key --learn <ключ>" >&2; exit 2; }
+        if [ ! -f "$HOME/.ssh/id_ecdsa_sk_rk_$key" ] && [ ! -f "$HOME/.ssh/id_ed25519_sk_rk_$key" ]; then
+          printf 'fido-key: нет файла ключа %s в ~/.ssh\n' "$key" >&2
+          exit 1
+        fi
+        port="$(fido_ports | head -1)"
+        [ -n "$port" ] || { printf 'fido-key: токен не найден\n' >&2; exit 1; }
+        mkdir -p "$(dirname "$conf")"
+        {
+          [ -f "$conf" ] && awk -v p="$port" '$1 != p' "$conf"
+          printf '%s %s\n' "$port" "$key"
+        } >"$conf.new"
+        mv "$conf.new" "$conf"
+        printf 'порт %s → %s (записано в %s)\n' "$port" "$key" "$conf"
+        ;;
+      --list)
+        if [ ! -f "$conf" ]; then
+          printf 'привязок нет: fido-key --learn <ключ>\n' >&2
+          exit 1
+        fi
+        now="$(selected)"
+        while read -r port key _; do
+          [ -z "''${port:-}" ] && continue
+        case "$port" in '#'*) continue ;; esac
+          mark=""
+          if [ -r "/sys/bus/usb/devices/$port/idVendor" ]; then
+            [ "$key" = "$now" ] && mark=" (вставлен, выбран)" || mark=" (вставлен)"
+          fi
+          printf '%-10s %-12s%s\n' "$port" "$key" "$mark"
+        done <"$conf"
+        ;;
+      *)
+        echo "usage: fido-key [--is KEY|--unknown|--learn KEY|--list]" >&2
+        exit 2
+        ;;
+    esac
   '';
 
   agent = pkgs.writeShellScriptBin "wrapps-agent" ''
@@ -246,6 +342,6 @@
 in
   pkgs.symlinkJoin {
     name = "env";
-    paths = tools ++ wrapped ++ [denv shell agent askpass sshconfig];
+    paths = tools ++ wrapped ++ [denv shell agent askpass sshconfig fidokey];
     meta.mainProgram = "denv";
   }
