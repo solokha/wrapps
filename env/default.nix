@@ -40,7 +40,7 @@
       tmp="$cfg.wrapps.$$"
       awk '
         /^# wrapps: FIDO2-ключи$/ { drop=1; next }
-        drop && (/^#/ || /^Match exec / || /^Host \*$/ || /^  IdentitiesOnly / || /^  IdentityFile /) { next }
+        drop && (/^#/ || /^$/ || /^Match exec / || /^Host \*$/ || /^  IdentitiesOnly / || /^  IdentityFile / || /^  Control/) { next }
         drop { drop=0 }
         { print }
       ' "$cfg" >"$tmp" && cat "$tmp" >"$cfg" && rm -f "$tmp"
@@ -73,7 +73,7 @@ Match exec \"fido-key --is $name\"
     mkdir -p "$HOME/.ssh"
     chmod 700 "$HOME/.ssh"
 
-    printf '\n%s\n# Ключ выбирается по порту вставленного токена (fido-key), а не\n# перебором. Привязка: ~/.config/fido-ssh/ports, пишется fido-key --learn.\n# Нет привязки — ssh печатает подсказку и отказывает, а не тратит PIN.\n%b\n# Порт не привязан: единственный Match, который срабатывает, печатает\n# подсказку; ключей он не добавляет.\nMatch exec "fido-key --unknown"\n  IdentitiesOnly yes\nHost *\n  IdentitiesOnly yes\n' \
+    printf '\n%s\n# Ключ выбирается по порту вставленного токена (fido-key), а не\n# перебором. Привязка: ~/.config/fido-ssh/ports, пишется fido-key --learn.\n# Нет привязки — ssh печатает подсказку и отказывает, а не тратит PIN.\n%b\n# Порт не привязан: единственный Match, который срабатывает, печатает\n# подсказку; ключей он не добавляет.\nMatch exec "fido-key --unknown"\n  IdentitiesOnly yes\nHost *\n  IdentitiesOnly yes\n# Один мастер на хост: sk-ключ подписывает соединение раз в 15 минут,\n# git fetch+push к github не выкачивают по окну PIN на каждую команду.\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%%r@%%h-%%p\n  ControlPersist 15m\n' \
       "$marker" "$keys" >>"$cfg"
 
     chmod 600 "$cfg"
