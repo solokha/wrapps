@@ -36,8 +36,8 @@ in
             layout = "us,ru";
             options = "grp:win_space_toggle,caps:escape";
           };
-          repeat-rate = 30;
-          repeat-delay = 300;
+          repeat-rate = 40;
+          repeat-delay = 250;
         };
 
         touchpad = {
