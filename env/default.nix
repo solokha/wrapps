@@ -53,7 +53,8 @@
     fi
 
     # Один Match на ключ: ssh выбирает его по порту вставленного токена,
-    # а не перебирает. fido-key читает ~/.config/fido-ssh/ports.
+    # а не перебирает. fido-key читает /etc/fido-ssh/ports (Nix-конфиг хоста)
+    # и фолбэк ~/.config/fido-ssh/ports.
     keys=""
     for k in "$HOME"/.ssh/id_ecdsa_sk_rk_* "$HOME"/.ssh/id_ed25519_sk_rk_*; do
       case "$k" in *.pub) continue ;; esac
@@ -73,7 +74,7 @@ Match exec \"fido-key --is $name\"
     mkdir -p "$HOME/.ssh"
     chmod 700 "$HOME/.ssh"
 
-    printf '\n%s\n# Ключ выбирается по порту вставленного токена (fido-key), а не\n# перебором. Привязка: ~/.config/fido-ssh/ports, пишется fido-key --learn.\n# Нет привязки — ssh печатает подсказку и отказывает, а не тратит PIN.\n%b\n# Порт не привязан: единственный Match, который срабатывает, печатает\n# подсказку; ключей он не добавляет.\nMatch exec "fido-key --unknown"\n  IdentitiesOnly yes\nHost *\n  IdentitiesOnly yes\n# Один мастер на хост: sk-ключ подписывает соединение раз в 15 минут,\n# git fetch+push к github не выкачивают по окну PIN на каждую команду.\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%%r@%%h-%%p\n  ControlPersist 15m\n' \
+    printf '\n%s\n# Ключ выбирается по порту вставленного токена (fido-key), а не\n# перебором. Привязка: /etc/fido-ssh/ports (Nix-конфиг хоста), фолбэк — ~/.config/fido-ssh/ports (--learn).\n# Нет привязки — ssh печатает подсказку и отказывает, а не тратит PIN.\n%b\n# Порт не привязан: единственный Match, который срабатывает, печатает\n# подсказку; ключей он не добавляет.\nMatch exec "fido-key --unknown"\n  IdentitiesOnly yes\nHost *\n  IdentitiesOnly yes\n# Один мастер на хост: sk-ключ подписывает соединение раз в 15 минут,\n# git fetch+push к github не выкачивают по окну PIN на каждую команду.\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%%r@%%h-%%p\n  ControlPersist 15m\n' \
       "$marker" "$keys" >>"$cfg"
 
     chmod 600 "$cfg"
@@ -89,16 +90,24 @@ Match exec \"fido-key --is $name\"
 
   # Какой ключ соответствует вставленному токену. Опознать токен программно
   # нечем (нет серийника, список resident-ключей Rutoken не отдаёт), зато
-  # стабилен путь USB-порта. Привязка «порт → ключ» живёт в
-  # ~/.config/fido-ssh/ports и заполняется через --learn.
+  # стабилен путь USB-порта. Привязка «порт → ключ» — факт хоста, поэтому
+  # основной источник /etc/fido-ssh/ports, собираемый Nix-конфигом машины
+  # (путь переопределяется переменной FIDO_SSH_PORTS); ~/.config/fido-ssh/ports
+  # — фолбэк для непривязанных портов, пишется через --learn.
   #
   #   --is KEY    тихо: код 0, если вставлен токен с ключом KEY (для Match)
   #   --unknown   печатает подсказку и код 0, только если порт не привязан
-  #   --learn KEY привязать текущий порт к ключу
+  #   --learn KEY привязать текущий порт к ключу (в фолбэк; Nix-строку не трогает)
   #   --list      показать привязки и что вставлено
   fidokey = pkgs.writeShellScriptBin "fido-key" ''
     set -u
-    conf="''${XDG_CONFIG_HOME:-$HOME/.config}/fido-ssh/ports"
+    conf_system="''${FIDO_SSH_PORTS:-/etc/fido-ssh/ports}"
+    conf_user="''${XDG_CONFIG_HOME:-$HOME/.config}/fido-ssh/ports"
+
+    entries() {
+      [ -f "$conf_system" ] && cat "$conf_system"
+      [ -f "$conf_user" ] && cat "$conf_user"
+    }
 
     fido_ports() {
       for d in /sys/bus/usb/devices/*/idVendor; do
@@ -108,7 +117,6 @@ Match exec \"fido-key --is $name\"
     }
 
     selected() {
-      [ -f "$conf" ] || return 1
       while read -r port key _; do
         [ -z "''${port:-}" ] && continue
         case "$port" in '#'*) continue ;; esac
@@ -116,7 +124,7 @@ Match exec \"fido-key --is $name\"
         [ "$(cat "/sys/bus/usb/devices/$port/idVendor" 2>/dev/null)" = "0a89" ] || continue
         printf '%s' "$key"
         return 0
-      done <"$conf"
+      done < <(entries)
       return 1
     }
 
@@ -137,7 +145,7 @@ Match exec \"fido-key --is $name\"
           printf 'fido-key: FIDO-токен не найден — вставь ключ\n' >&2
         else
           printf 'fido-key: порт %s не привязан к ключу\n' "$(printf '%s\n' "$ports" | head -1)" >&2
-          printf 'fido-key: привяжи один раз: fido-key --learn <ключ> (список: --list)\n' >&2
+          printf 'fido-key: привяжи через Nix (%s) или fido-key --learn <ключ> (список: --list)\n' "$conf_system" >&2
         fi
         exit 0
         ;;
@@ -150,29 +158,33 @@ Match exec \"fido-key --is $name\"
         fi
         port="$(fido_ports | head -1)"
         [ -n "$port" ] || { printf 'fido-key: токен не найден\n' >&2; exit 1; }
-        mkdir -p "$(dirname "$conf")"
+        if [ -f "$conf_system" ] && awk -v p="$port" '$1 == p { f = 1 } END { exit !f }' "$conf_system"; then
+          printf 'fido-key: порт %s привязан в %s (Nix) — правь конфиг хоста, не --learn\n' "$port" "$conf_system" >&2
+          exit 1
+        fi
+        mkdir -p "$(dirname "$conf_user")"
         {
-          [ -f "$conf" ] && awk -v p="$port" '$1 != p' "$conf"
+          [ -f "$conf_user" ] && awk -v p="$port" '$1 != p' "$conf_user"
           printf '%s %s\n' "$port" "$key"
-        } >"$conf.new"
-        mv "$conf.new" "$conf"
-        printf 'порт %s → %s (записано в %s)\n' "$port" "$key" "$conf"
+        } >"$conf_user.new"
+        mv "$conf_user.new" "$conf_user"
+        printf 'порт %s → %s (фолбэк %s; надёжнее — в Nix-конфиг хоста)\n' "$port" "$key" "$conf_user"
         ;;
       --list)
-        if [ ! -f "$conf" ]; then
-          printf 'привязок нет: fido-key --learn <ключ>\n' >&2
+        if [ ! -f "$conf_system" ] && [ ! -f "$conf_user" ]; then
+          printf 'привязок нет: привяжи через Nix (%s) или fido-key --learn <ключ>\n' "$conf_system" >&2
           exit 1
         fi
         now="$(selected)"
         while read -r port key _; do
           [ -z "''${port:-}" ] && continue
-        case "$port" in '#'*) continue ;; esac
+          case "$port" in '#'*) continue ;; esac
           mark=""
           if [ -r "/sys/bus/usb/devices/$port/idVendor" ]; then
             [ "$key" = "$now" ] && mark=" (вставлен, выбран)" || mark=" (вставлен)"
           fi
           printf '%-10s %-12s%s\n' "$port" "$key" "$mark"
-        done <"$conf"
+        done < <(entries)
         ;;
       *)
         echo "usage: fido-key [--is KEY|--unknown|--learn KEY|--list]" >&2
