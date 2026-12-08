@@ -41,7 +41,9 @@
 
   uboLite = fetchCrx {
     id = "ddkjiahejlhfcafbddmgiahcphecmpfh";
-    hash = "sha256-CQj0ttGaOPJoG9dG5Fl9eBjwg7s+LjzFU0tAfYlrB/0=";
+    # repinned 2026-12-08: Google re-published the crx upstream, old
+    # sha256-CQj0ttGaOPJoG9dG5Fl9eBjwg7s+LjzFU0tAfYlrB/0= stopped matching.
+    hash = "sha256-Q/i/59hP+BVroL4XuU2Z2UsPdvRHfKFNCHEgb597fR8=";
   };
 
   loadPaths = lib.concatMapStringsSep "," toString extensions;
