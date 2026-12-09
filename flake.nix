@@ -141,8 +141,17 @@
             terminal = false;
           })
         ];
-        xdg.mime.defaultApplications."x-scheme-handler/tg" = "tg-web.desktop";
-        xdg.mime.defaultApplications."inode/directory" = "pcmanfm.desktop";
+        xdg.mime.defaultApplications = {
+          "x-scheme-handler/tg" = "tg-web.desktop";
+          "inode/directory" = "pcmanfm.desktop";
+          # Browser by default is Firefox, not the alphabetically-first
+          # chromium-browser.desktop from mimeinfo.cache.
+          "x-scheme-handler/http" = "firefox.desktop";
+          "x-scheme-handler/https" = "firefox.desktop";
+          "x-scheme-handler/ftp" = "firefox.desktop";
+          "text/html" = "firefox.desktop";
+          "application/xhtml+xml" = "firefox.desktop";
+        };
 
         services.greetd = {
           enable = true;
