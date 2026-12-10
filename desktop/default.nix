@@ -44,6 +44,7 @@ in
       fi
     fi
 
+    # Chromium is the fallback browser: seed only what makes it usable, once.
     chromium_prefs="''${XDG_CONFIG_HOME:-$HOME/.config}/chromium/Default/Preferences"
     if [ ! -f "$chromium_prefs" ]; then
       mkdir -p "$(dirname "$chromium_prefs")"

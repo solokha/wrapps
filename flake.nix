@@ -125,21 +125,11 @@
           self.packages.${pkgs.stdenv.hostPlatform.system}.tg-web
           pkgs.pcmanfm
           pkgs.engrampa
+          # Chromium stays as a fallback browser: one broken Firefox profile
+          # must not leave the host without a browser. It is not the default and
+          # carries no web-app shortcuts — messengers and the agent UI live in
+          # Firefox containers assigned by SitePolicies.
           self.packages.${pkgs.stdenv.hostPlatform.system}.chromium
-          (pkgs.makeDesktopItem {
-            name = "telegram-web";
-            desktopName = "Telegram Web";
-            exec = "${self.packages.${pkgs.stdenv.hostPlatform.system}.chromium}/bin/chromium --app=https://web.telegram.org/a/";
-            categories = ["Network" "Chat"];
-            terminal = false;
-          })
-          (pkgs.makeDesktopItem {
-            name = "max-web";
-            desktopName = "MAX Web";
-            exec = "${self.packages.${pkgs.stdenv.hostPlatform.system}.chromium}/bin/chromium --app=https://web.max.ru/";
-            categories = ["Network" "Chat"];
-            terminal = false;
-          })
         ];
         xdg.mime.defaultApplications = {
           "x-scheme-handler/tg" = "tg-web.desktop";
