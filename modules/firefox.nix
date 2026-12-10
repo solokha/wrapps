@@ -121,9 +121,9 @@ in
         install_url = "https://addons.mozilla.org/firefox/downloads/latest/darkreader/latest.xpi";
       };
 
-      "jordanlinkwarden@gmail.com" = {
+      "addon@karakeep.app" = {
         installation_mode = "force_installed";
-        install_url = "https://addons.mozilla.org/firefox/downloads/latest/linkwarden/latest.xpi";
+        install_url = "https://addons.mozilla.org/firefox/downloads/latest/karakeep/latest.xpi";
       };
     };
 

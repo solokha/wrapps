@@ -26,8 +26,8 @@
       hash = "sha256-W7/EQcarOCqGd7EzrqP8P/K67XzP5usbFhcbQpiTc/I=";
     })
     (fetchCrx {
-      id = "pnidmkljnhbjfffciajlcpeldoljnidn";
-      hash = "sha256-N42c7VmxVW9qxkgB3MXR8PL6kJoTxPOwFv+hueHDkTw=";
+      id = "kgcjekpmcjjogibpjebkhaanilehneje";
+      hash = "sha256-tCQ09YGrhgbUn/oAJ/IPdzsV6BMrItAl5nn192dSens=";
     })
     (fetchCrx {
       id = "dbepggeogbaibhgnhhndojpepiihcmeb";
